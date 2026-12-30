@@ -1,0 +1,49 @@
+DC1 QUICK TROUBLESHOOTING NOTES
+
+Known-good: IL-DC1 / vteksolutions.com
+Static IP: 10.0.0.19/24 | Gateway: 10.0.0.1 | DNS: 127.0.0.1 (self)
+Switch: External_Public_Switch
+Router DHCP range after adjustment: 10.0.0.20 - 10.0.0.253
+
+PROBLEM: Ethernet disconnected; DNS Manager cannot load zones.
+CAUSE FOUND: Hyper-V switch used disconnected Wi-Fi while laptop used USB Ethernet.
+
+1. ON THE LAPTOP (not inside DC1)
+   Confirm location: hostname
+   Hyper-V Manager > Virtual Switch Manager > External_Public_Switch
+   Select the ACTIVE physical adapter. Successful repair used:
+   Realtek USB GbE Family Controller #2.
+   Keep management OS sharing enabled. Applying may briefly drop host networking.
+   The switch does not automatically follow Wi-Fi/Ethernet changes.
+
+2. INSIDE DC1 - elevated PowerShell
+   Get-NetAdapter | Format-Table Name,Status
+   Get-NetIPConfiguration -InterfaceAlias Ethernet
+   Expected: Ethernet Up; IP 10.0.0.19.
+
+   Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 389,9389 } | Format-Table LocalAddress,LocalPort
+   Expected: LDAP 389 and ADWS 9389 listening.
+
+3. AFTER RESTORING THE LINK, if zones remain unavailable:
+   Restart-Service DNS -ErrorAction Stop
+   Start-Sleep -Seconds 10
+   Get-DnsServerZone -ComputerName localhost
+   DNS restart briefly interrupts name resolution. Refresh DNS Manager afterward.
+   Expected zones: vteksolutions.com and _msdcs.vteksolutions.com.
+
+4. VERIFY
+   dcdiag /test:Advertising /test:MachineAccount /test:NetLogons /test:DNS
+   Expected: Connectivity, Advertising, MachineAccount, NetLogons and DNS PASS.
+
+IF STILL BROKEN
+   Collect current DNS Server and Directory Service event messages.
+   Do not recreate zones, reset the DC password, or repeat AD repairs blindly.
+
+OTHER LAB NOTES
+- Trust failure after rename: repaired existing computer-account identity and
+  AD object names. Netlogon and normal domain sign-in recovered.
+- i-root PTR warning: earlier verbose test showed timeout 1460 to 192.36.148.17;
+  local and overall DNS passed. Use dcdiag /test:DNS /v for a new occurrence.
+- Running service does not guarantee functional service. Check listeners/results.
+- Temporary DSRM normal-boot access from incident 1 was removed.
+- A pre-repair VM export exists. Confirm a CURRENT working backup separately.
